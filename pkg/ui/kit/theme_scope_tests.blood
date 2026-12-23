@@ -1,0 +1,561 @@
+/// Pure unit tests for scoped kit defaults via ui.KitTokens and ThemeScopeStack (#486).
+namespace ui.kit.theme_scope_tests
+
+@derive(Eq, Show, Copy)
+enum Msg {
+    ToggleA
+    PickA { index: u64 }
+    ToggleB
+    PickB { index: u64 }
+    FieldChanged
+    Click
+    Nop
+}
+
+@derive(Copy)
+struct SelectApp {
+    theme: ui.tokens.Theme = .Dark
+    open_a: bool = false
+    sel_a: Option<u64> = .None
+    open_b: bool = false
+    sel_b: Option<u64> = .None
+    alt_a: bool = false
+}
+
+const OPTS: [str; 3] = ["One", "Two", "Three"]
+
+priv fn scope_a_tokens(alt: bool) -> ui.KitTokens {
+    if !alt {
+        ui.KitTokens {
+            bg: .Some(ui.Color.from_rgb(0x16202au32, 1.0))
+            surface: .Some(ui.Color.from_rgb(0x1e2c3au32, 1.0))
+            border: .Some(ui.Color.from_rgb(0x35506bu32, 1.0))
+            text: .Some(ui.Color.from_rgb(0xe8f1f8u32, 1.0))
+            muted: .Some(ui.Color.from_rgb(0x8ea8c3u32, 1.0))
+            subtle: .Some(ui.Color.from_rgb(0x5b7691u32, 1.0))
+            accent: .Some(ui.Color.from_rgb(0x2ea043u32, 1.0))
+            focus_color: .Some(ui.Color.from_rgb(0x58a6ffu32, 1.0))
+            font_face: .Some(ui.FACE_MEDIUM)
+            font_size: .Some(12.0)
+            control_height: .Some(26.0)
+            pad_x: .Some(6.0)
+            pad_y: .Some(3.0)
+            radius: .Some(3.0)
+            border_w: .Some(1.5)
+            focus_border_w: .Some(2.0)
+        }
+    } else {
+        ui.KitTokens {
+            bg: .Some(ui.Color.from_rgb(0x2a1626u32, 1.0))
+            surface: .Some(ui.Color.from_rgb(0x3b1f35u32, 1.0))
+            border: .Some(ui.Color.from_rgb(0x6b355fu32, 1.0))
+            text: .Some(ui.Color.from_rgb(0xfce8f6u32, 1.0))
+            muted: .Some(ui.Color.from_rgb(0xc38eb4u32, 1.0))
+            subtle: .Some(ui.Color.from_rgb(0x915b84u32, 1.0))
+            accent: .Some(ui.Color.from_rgb(0xe356a7u32, 1.0))
+            focus_color: .Some(ui.Color.from_rgb(0xff99d6u32, 1.0))
+            font_face: .Some(ui.FACE_SEMIBOLD)
+            font_size: .Some(14.0)
+            control_height: .Some(38.0)
+            pad_x: .Some(12.0)
+            pad_y: .Some(7.0)
+            radius: .Some(9.0)
+            border_w: .Some(2.0)
+            focus_border_w: .Some(2.5)
+        }
+    }
+}
+
+priv fn scope_b_tokens() -> ui.KitTokens {
+    ui.KitTokens {
+        bg: .Some(ui.Color.from_rgb(0xfaf3e0u32, 1.0))
+        surface: .Some(ui.Color.from_rgb(0xf3e6c8u32, 1.0))
+        border: .Some(ui.Color.from_rgb(0xcbb894u32, 1.0))
+        text: .Some(ui.Color.from_rgb(0x2c2416u32, 1.0))
+        muted: .Some(ui.Color.from_rgb(0x6d5d43u32, 1.0))
+        subtle: .Some(ui.Color.from_rgb(0x8e7c5eu32, 1.0))
+        accent: .Some(ui.Color.from_rgb(0xb45309u32, 1.0))
+        focus_color: .Some(ui.Color.from_rgb(0xd97706u32, 1.0))
+        font_face: .Some(ui.FACE_REGULAR)
+        font_size: .Some(15.0)
+        control_height: .Some(42.0)
+        pad_x: .Some(14.0)
+        pad_y: .Some(10.0)
+        radius: .Some(12.0)
+        border_w: .Some(1.0)
+        focus_border_w: .Some(2.0)
+    }
+}
+
+priv fn select_app_draw(s: SelectApp, mut v: ui.View<Msg>) {
+    v.col("root", ui.Box { gap: 12.0 }, |mut v| {
+        v.with_kit_tokens(scope_a_tokens(s.alt_a), |mut v| {
+            ui.kit.select(
+                mut v,
+                "sel_a",
+                "Pick A",
+                OPTS,
+                s.sel_a,
+                s.open_a,
+                s.theme,
+                .ToggleA,
+                |i| .PickA { index: i },
+            )
+        })
+        v.with_kit_tokens(scope_b_tokens(), |mut v| {
+            ui.kit.select(
+                mut v,
+                "sel_b",
+                "Pick B",
+                OPTS,
+                s.sel_b,
+                s.open_b,
+                s.theme,
+                .ToggleB,
+                |i| .PickB { index: i },
+            )
+        })
+    })
+}
+
+priv fn select_app_on(mut s: SelectApp, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .ToggleA => { s.open_a = !s.open_a }
+        .PickA { index } => {
+            s.sel_a = .Some(index)
+            s.open_a = false
+        }
+        .ToggleB => { s.open_b = !s.open_b }
+        .PickB { index } => {
+            s.sel_b = .Some(index)
+            s.open_b = false
+        }
+        .FieldChanged | .Click | .Nop => {}
+    }
+    cmds
+}
+
+priv fn node_style(w: ui.Scene<Msg>, id: ui.Id) -> ui.Style {
+    let .Some(ix) = w.slab.shown.find(id) else {
+        assert false
+        return ui.Style.plain()
+    }
+    w.slab.shown.style[ix]
+}
+
+priv fn node_height(w: ui.Scene<Msg>, id: ui.Id) -> f32 {
+    let .Some(ix) = w.slab.shown.find(id) else {
+        assert false
+        return 0.0
+    }
+    w.slab.shown.presented[ix].h
+}
+
+priv fn approx_eq(a: f32, b: f32) -> bool {
+    let d = a - b
+    d >= -0.05 && d <= 0.05
+}
+
+@derive(Copy)
+struct DefaultApp {
+    theme: ui.tokens.Theme = .Dark
+    wrap_empty: bool = false
+}
+
+priv fn default_app_draw(s: DefaultApp, mut v: ui.View<Msg>) {
+    let tf = ui.TextField { value: "hello" }
+    v.col("root", ui.Box { gap: 8.0 }, |mut v| {
+        if s.wrap_empty {
+            v.with_kit_tokens(ui.KitTokens.empty(), |mut v| {
+                ui.kit.field(mut v, "f", "Name", tf, s.theme, |move _| .FieldChanged)
+                ui.kit.button(mut v, "btn", "Save", ui.kit.ButtonStyle { kind: .Secondary }, s.theme, .Click)
+                ui.kit.select(mut v, "sel", "Pick", OPTS, .Some(0u64), true, s.theme, .ToggleA, |i| .PickA { index: i })
+            })
+        } else {
+            ui.kit.field(mut v, "f", "Name", tf, s.theme, |move _| .FieldChanged)
+            ui.kit.button(mut v, "btn", "Save", ui.kit.ButtonStyle { kind: .Secondary }, s.theme, .Click)
+            ui.kit.select(mut v, "sel", "Pick", OPTS, .Some(0u64), true, s.theme, .ToggleA, |i| .PickA { index: i })
+        }
+    })
+}
+
+test "untouched Light and Dark defaults stay identical with or without empty KitTokens" {
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        let plain = DefaultApp { theme, wrap_empty: false }
+        let empty = DefaultApp { theme, wrap_empty: true }
+        let w_plain = ui.Scene.open<Msg>(256, 360.0, 480.0)
+        let w_empty = ui.Scene.open<Msg>(256, 360.0, 480.0)
+        let sh_p = ui.Window.headless(theme)
+        let sh_e = ui.Window.headless(theme)
+        let text = ui.OutlineText {}
+        let _ = w_plain.step_with(plain, mut sh_p, text, default_app_draw)
+        let _ = w_empty.step_with(empty, mut sh_e, text, default_app_draw)
+
+        let root = ui.key("root")
+        let ids = [
+            root.child("f"),
+            root.child("btn"),
+            root.child("sel").child("trigger").child("action"),
+            root.child("sel").child("menu"),
+            root.child("sel").child("menu").index(0).child("item"),
+        ]
+        for id in ids {
+            assert node_style(w_plain, id) == node_style(w_empty, id)
+            assert approx_eq(node_height(w_plain, id), node_height(w_empty, id))
+        }
+        let expected_theme = if theme is .Dark { ui.Theme.dark() } else { ui.Theme.light() }
+        let f_st = node_style(w_plain, root.child("f"))
+        assert f_st.bg == .Some(expected_theme.bg)
+        assert f_st.color == .Some(expected_theme.text)
+        assert f_st.border == .Some(expected_theme.border)
+        assert f_st.pressed_border is .None
+        assert approx_eq(f_st.radius, 6.0)
+        assert approx_eq(f_st.pad.left, 10.0) && approx_eq(f_st.pad.top, 6.0)
+    }
+}
+
+@derive(Copy)
+struct NestApp {
+    set_window: bool = true
+}
+
+priv fn nest_app_draw(s: NestApp, mut v: ui.View<Msg>) {
+    let tf = ui.TextField { value: "abc" }
+    let win_toks = ui.KitTokens.empty()
+        .with_theme(ui.Theme {
+            bg: ui.Color.from_rgb(0x101820u32, 1.0)
+            surface: ui.Color.from_rgb(0x1b2836u32, 1.0)
+            border: ui.Color.from_rgb(0x3a5068u32, 1.0)
+            text: ui.Color.from_rgb(0xf0f4f8u32, 1.0)
+            muted: ui.Color.from_rgb(0x9fb3c8u32, 1.0)
+            subtle: ui.Color.from_rgb(0x627d98u32, 1.0)
+            accent: ui.Color.from_rgb(0x2563ebu32, 1.0)
+        })
+        .with_font(ui.FACE_MEDIUM, 14.0)
+        .with_pad(12.0, 8.0)
+        .with_radius(10.0)
+        .with_border_w(2.0)
+        .with_focus(ui.Color.from_rgb(0x38bdf8u32, 1.0), 2.0)
+    let inner_toks = ui.KitTokens.empty()
+        .with_control_height(26.0)
+        .with_pad(5.0, 3.0)
+        .with_radius(2.0)
+
+    v.col("root", ui.Box { gap: 8.0 }, |mut v| {
+        if s.set_window {
+            v.set_kit_tokens(win_toks)
+        }
+        ui.kit.field(mut v, "before", "Before", tf, .Dark, |move _| .FieldChanged)
+        v.with_kit_tokens(inner_toks, |mut v| {
+            ui.kit.field(mut v, "inner", "Inner", tf, .Dark, |move _| .FieldChanged)
+            ui.kit.button(mut v, "inner_btn", "Compact", ui.kit.ButtonStyle { kind: .Primary }, .Dark, .Click)
+        })
+        ui.kit.field(mut v, "after", "After", tf, .Dark, |move _| .FieldChanged)
+        v.scope<Msg, Msg>("child", |move m: Msg| -> Msg { m }, |mut v| {
+            ui.kit.field(mut v, "scoped", "Scoped", tf, .Dark, |move _| .FieldChanged)
+        })
+    })
+}
+
+test "window and nested subtree scopes merge, inherit across View.scope, unwind, and reset across frames" {
+    let app = NestApp { set_window: true }
+    let w = ui.Scene.open<Msg>(256, 360.0, 480.0)
+    let sh = ui.Window.headless(.Dark)
+    let text = ui.OutlineText {}
+    let _ = w.step_with(app, mut sh, text, nest_app_draw)
+
+    let root = ui.key("root")
+    let before = node_style(w, root.child("before"))
+    let inner = node_style(w, root.child("inner"))
+    let after = node_style(w, root.child("after"))
+    let scoped = node_style(w, root.child("child").child("scoped"))
+    let inner_btn_h = node_height(w, root.child("inner_btn"))
+
+    assert before.bg == .Some(ui.Color.from_rgb(0x101820u32, 1.0))
+    assert before.color == .Some(ui.Color.from_rgb(0xf0f4f8u32, 1.0))
+    assert before.border == .Some(ui.Color.from_rgb(0x3a5068u32, 1.0))
+    assert before.pressed_border == .Some(ui.Color.from_rgb(0x38bdf8u32, 1.0))
+    assert before.font.face == ui.FACE_MEDIUM && approx_eq(before.font.size_pt, 14.0)
+    assert approx_eq(before.pad.left, 12.0) && approx_eq(before.pad.top, 8.0)
+    assert approx_eq(before.radius, 10.0) && approx_eq(before.border_w, 2.0)
+
+    assert inner.bg == before.bg
+    assert inner.color == before.color
+    assert inner.pressed_border == before.pressed_border
+    assert inner.font == before.font
+    assert approx_eq(inner.pad.left, 5.0) && approx_eq(inner.pad.top, 3.0)
+    assert approx_eq(inner.radius, 2.0)
+    assert approx_eq(inner_btn_h, 26.0)
+
+    assert after.bg == before.bg && after.color == before.color && after.border == before.border
+    assert after.pressed_border == before.pressed_border && after.font == before.font
+    assert after.pad == before.pad && approx_eq(after.radius, before.radius) && approx_eq(after.border_w, before.border_w)
+    assert scoped.bg == before.bg && scoped.color == before.color && scoped.border == before.border
+    assert scoped.pressed_border == before.pressed_border && scoped.font == before.font
+    assert scoped.pad == before.pad && approx_eq(scoped.radius, before.radius) && approx_eq(scoped.border_w, before.border_w)
+
+    app.set_window = false
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, text, nest_app_draw)
+    let reset_before = node_style(w, root.child("before"))
+    assert reset_before.bg == .Some(ui.Theme.dark().bg)
+    assert reset_before.pressed_border is .None
+    assert approx_eq(reset_before.radius, 6.0)
+}
+
+priv fn make_bank_theme(brand: u8, scheme: u8, density: u8, bg_rgb: u32, surface_rgb: u32, accent_rgb: u32, focus_rgb: u32, radius_pt: f32) -> ui.tokens.ThemeDraft {
+    let .Some(key) = ui.tokens.ThemeKey.pack(ui.tokens.ThemeAxes { brand, scheme, density }) else {
+        assert false
+        return ui.tokens.ThemeDraft.new(ui.tokens.ThemeKey.zero())
+    }
+    let spec = if scheme == ui.tokens.SCHEME_DARK { ui.tokens.ThemeSpec.dark() } else { ui.tokens.ThemeSpec.light() }
+    let d = ui.tokens.ThemeDraft.from_spec(key, spec)
+    let _ = d.set_color_rgb(ui.tokens.TOK_SURFACE_BASE, bg_rgb)
+    let _ = d.set_color_rgb(ui.tokens.TOK_SURFACE_RAISED, surface_rgb)
+    let _ = d.set_color_rgb(ui.tokens.TOK_INK_ACCENT, accent_rgb)
+    let _ = d.set_color_rgb(ui.tokens.TOK_FOCUS, focus_rgb)
+    let _ = d.set_dim(ui.tokens.TOK_DIM_RADIUS_MD, ui.tokens.Pt64.from_f32(radius_pt))
+    let _ = d.set_dim(ui.tokens.TOK_DIM_SPACE_SM, ui.tokens.Pt64.from_pt(9))
+    let _ = d.set_dim(ui.tokens.TOK_DIM_SPACE_XS, ui.tokens.Pt64.from_pt(5))
+    let _ = d.set_dim(ui.tokens.TOK_DIM_BORDER_HAIRLINE, ui.tokens.Pt64.from_f32(1.5))
+    let _ = d.set_face(ui.tokens.FontSlot.Ui, ui.tokens.FaceId { ix: ui.FACE_SEMIBOLD.to_u16() })
+    d
+}
+
+struct BankApp {
+    bank: ui.tokens.ThemeBank
+    compact_id: ui.tokens.ThemeId
+    comfy_id: ui.tokens.ThemeId
+    fonts: ui.FontRegistry
+}
+
+priv fn bank_app_draw(s: BankApp, mut v: ui.View<Msg>) {
+    let tf = ui.TextField { value: "tok" }
+    let compact_stack = ui.ThemeScopeStack.with_root(s.compact_id, ui.tokens.Surface.Canvas)
+    let comfy_stack = ui.ThemeScopeStack.with_root(s.comfy_id, ui.tokens.Surface.Canvas)
+    let empty_stack = ui.ThemeScopeStack.new()
+
+    v.col("root", ui.Box { gap: 8.0 }, |mut v| {
+        v.with_theme_scope(compact_stack, s.bank, s.fonts, |mut v| {
+            ui.kit.field(mut v, "compact_f", "Compact", tf, .Dark, |move _| .FieldChanged)
+            ui.kit.select(mut v, "compact_sel", "Compact", OPTS, .None, true, .Dark, .ToggleA, |i| .PickA { index: i })
+        })
+        v.with_theme_scope(comfy_stack, s.bank, s.fonts, |mut v| {
+            ui.kit.select(mut v, "comfy_sel", "Comfy", OPTS, .None, true, .Light, .ToggleB, |i| .PickB { index: i })
+        })
+        v.with_theme_scope(empty_stack, s.bank, s.fonts, |mut v| {
+            ui.kit.field(mut v, "empty_f", "Fallback", tf, .Dark, |move _| .FieldChanged)
+        })
+    })
+}
+
+test "View.with_theme_scope resolves colors, dims, font face, focus, and density from ThemeScopeStack" {
+    let bank = ui.tokens.ThemeBank.new()
+    let d_compact = make_bank_theme(1u8, ui.tokens.SCHEME_DARK, ui.tokens.DENSITY_COMPACT, 0x141a24u32, 0x1d2635u32, 0x22c55eu32, 0x38bdf8u32, 4.0)
+    let d_comfy = make_bank_theme(2u8, ui.tokens.SCHEME_LIGHT, ui.tokens.DENSITY_COMFORTABLE, 0xf8f5eeu32, 0xede7d9u32, 0xc2410cu32, 0xea580cu32, 11.0)
+    let empty_checks: [ui.tokens.ContrastCheck; 0] = []
+    let compact_id = bank.install(d_compact, [], empty_checks)?
+    let comfy_id = bank.install(d_comfy, [], empty_checks)?
+    let fonts = ui.FontRegistry.new()
+
+    let app = BankApp { bank: move bank, compact_id, comfy_id, fonts }
+    let w = ui.Scene.open<Msg>(256, 360.0, 480.0)
+    let sh = ui.Window.headless(.Dark)
+    let text = ui.OutlineText {}
+    let _ = w.step_with(app, mut sh, text, bank_app_draw)
+
+    let root = ui.key("root")
+    let compact_f = node_style(w, root.child("compact_f"))
+    let compact_trig = root.child("compact_sel").child("trigger").child("action")
+    let comfy_trig = root.child("comfy_sel").child("trigger").child("action")
+    let empty_f = node_style(w, root.child("empty_f"))
+
+    assert approx_eq(compact_f.radius, 4.0)
+    assert approx_eq(compact_f.pad.left, 9.0) && approx_eq(compact_f.pad.top, 5.0)
+    assert approx_eq(compact_f.border_w, 1.5)
+    assert compact_f.font.face == ui.FACE_SEMIBOLD
+    assert compact_f.pressed_border is .Some(_)
+
+    assert approx_eq(node_height(w, compact_trig), 28.0)
+    assert approx_eq(node_height(w, comfy_trig), 40.0)
+    assert approx_eq(node_style(w, comfy_trig).radius, 11.0)
+    assert node_style(w, compact_trig).bg != node_style(w, comfy_trig).bg
+
+    assert empty_f.bg == .Some(ui.Theme.dark().bg)
+    assert empty_f.pressed_border is .None
+    assert approx_eq(empty_f.radius, 6.0)
+}
+
+test "two identical selects in different scopes give popups trigger palette and density and live theme switch preserves selection and focus" {
+    let app = SelectApp {}
+    let w = ui.Scene.open<Msg>(512, 400.0, 560.0)
+    let sh = ui.Window.headless(.Dark)
+    let text = ui.OutlineText {}
+    let _ = w.step_with(app, mut sh, text, select_app_draw)
+
+    let root = ui.key("root")
+    let trig_a = root.child("sel_a").child("trigger").child("action")
+    let menu_a = root.child("sel_a").child("menu")
+    let opt_a1 = menu_a.index(1).child("item")
+    let trig_b = root.child("sel_b").child("trigger").child("action")
+    let menu_b = root.child("sel_b").child("menu")
+    let opt_b0 = menu_b.index(0).child("item")
+
+    let ta0 = scope_a_tokens(false)
+    let tb = scope_b_tokens()
+    assert node_style(w, trig_a).bg == ta0.bg
+    assert node_style(w, trig_b).bg == tb.bg
+    assert approx_eq(node_height(w, trig_a), 26.0)
+    assert approx_eq(node_height(w, trig_b), 42.0)
+
+    w.input_with(mut app, .Activate { id: trig_a }, select_app_draw, select_app_on)
+    let _ = w.step_with(app, mut sh, text, select_app_draw)
+    assert app.open_a
+
+    let menu_a_st0 = node_style(w, menu_a)
+    let opt_a1_st0 = node_style(w, opt_a1)
+    assert menu_a_st0.bg == ta0.surface
+    assert approx_eq(menu_a_st0.radius, 3.0)
+    assert opt_a1_st0.color == ta0.text
+    assert opt_a1_st0.pressed_border == ta0.focus_color
+    assert approx_eq(opt_a1_st0.pad.left, 6.0) && approx_eq(opt_a1_st0.pad.top, 3.0)
+    let expected_a0_item_h: f32 = 28.0 * (26.0 / 34.0)
+    assert approx_eq(node_height(w, opt_a1), expected_a0_item_h)
+
+    w.input_with(mut app, .Activate { id: opt_a1 }, select_app_draw, select_app_on)
+    assert app.sel_a == .Some(1u64) && !app.open_a
+    let _ = w.step_with(app, mut sh, text, select_app_draw)
+
+    w.input_with(mut app, .Activate { id: trig_a }, select_app_draw, select_app_on)
+    let _ = w.step_with(app, mut sh, text, select_app_draw)
+    assert app.open_a && app.sel_a == .Some(1u64)
+
+    w.input_with(mut app, .Focus { id: opt_a1 }, select_app_draw, select_app_on)
+    assert w.eph.focus == opt_a1
+
+    app.alt_a = true
+    app.theme = .Light
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, text, select_app_draw)
+
+    let ta1 = scope_a_tokens(true)
+    assert app.open_a
+    assert app.sel_a == .Some(1u64)
+    assert w.eph.focus == opt_a1
+
+    let trig_a_st1 = node_style(w, trig_a)
+    let menu_a_st1 = node_style(w, menu_a)
+    let opt_a1_st1 = node_style(w, opt_a1)
+    assert trig_a_st1.bg == ta1.bg
+    assert trig_a_st1.color == ta1.text
+    assert approx_eq(trig_a_st1.radius, 9.0)
+    assert approx_eq(node_height(w, trig_a), 38.0)
+
+    assert menu_a_st1.bg == ta1.surface
+    assert approx_eq(menu_a_st1.radius, 9.0)
+    assert opt_a1_st1.bg == ta1.border
+    assert opt_a1_st1.color == ta1.text
+    assert opt_a1_st1.pressed_border == ta1.focus_color
+    assert approx_eq(opt_a1_st1.pad.left, 12.0) && approx_eq(opt_a1_st1.pad.top, 7.0)
+    let expected_a1_item_h: f32 = 28.0 * (38.0 / 34.0)
+    assert approx_eq(node_height(w, opt_a1), expected_a1_item_h)
+
+    w.input_with(mut app, .Activate { id: trig_a }, select_app_draw, select_app_on)
+    w.input_with(mut app, .Activate { id: trig_b }, select_app_draw, select_app_on)
+    let _ = w.step_with(app, mut sh, text, select_app_draw)
+    assert !app.open_a && app.open_b
+
+    let menu_b_st = node_style(w, menu_b)
+    let opt_b0_st = node_style(w, opt_b0)
+    assert menu_b_st.bg == tb.surface
+    assert approx_eq(menu_b_st.radius, 12.0)
+    assert opt_b0_st.color == tb.text
+    assert opt_b0_st.pressed_border == tb.focus_color
+    assert approx_eq(opt_b0_st.pad.left, 14.0) && approx_eq(opt_b0_st.pad.top, 10.0)
+    let expected_b_item_h: f32 = 28.0 * (42.0 / 34.0)
+    assert approx_eq(node_height(w, opt_b0), expected_b_item_h)
+}
+
+@derive(Copy)
+struct ContrastApp {
+    theme: ui.tokens.Theme = .Dark
+    scoped: bool = false
+}
+
+priv fn console_tokens() -> ui.KitTokens {
+    ui.KitTokens.empty()
+        .with_theme(ui.Theme {
+            bg: ui.Color.from_rgb(0x0b0a0au32, 1.0)
+            surface: ui.Color.from_rgb(0x141210u32, 1.0)
+            border: ui.Color.from_rgb(0x2a2622u32, 1.0)
+            text: ui.Color.from_rgb(0xf4efe6u32, 1.0)
+            muted: ui.Color.from_rgb(0xa39a8cu32, 1.0)
+            subtle: ui.Color.from_rgb(0x6f675cu32, 1.0)
+            accent: ui.Color.from_rgb(0xf2c14eu32, 1.0)
+        })
+        .with_on_accent(ui.Color.from_rgb(0x080808u32, 1.0))
+}
+
+priv fn contrast_app_draw(s: ContrastApp, mut v: ui.View<Msg>) {
+    let accent_only = ui.KitTokens { accent: .Some(ui.Color.from_rgb(0xf2c14eu32, 1.0)) }
+    v.col("root", ui.Box { gap: 8.0 }, |mut v| {
+        ui.kit.button(mut v, "plain_btn", "Plain", ui.kit.ButtonStyle { kind: .Primary }, s.theme, .Click)
+        ui.kit.badge(mut v, "plain_badge", "Plain", .Accent, s.theme)
+        if s.scoped {
+            v.with_kit_tokens(console_tokens(), |mut v| {
+                ui.kit.button(mut v, "on_btn", "On accent", ui.kit.ButtonStyle { kind: .Primary }, s.theme, .Click)
+                ui.kit.badge(mut v, "on_badge", "Scoped", .Accent, s.theme)
+            })
+            v.with_kit_tokens(accent_only, |mut v| {
+                ui.kit.button(mut v, "accent_btn", "Accent only", ui.kit.ButtonStyle { kind: .Primary }, s.theme, .Click)
+                ui.kit.badge(mut v, "accent_badge", "Accent only", .Accent, s.theme)
+            })
+        } else {
+            ui.kit.button(mut v, "on_btn", "On accent", ui.kit.ButtonStyle { kind: .Primary }, s.theme, .Click)
+            ui.kit.badge(mut v, "on_badge", "Scoped", .Accent, s.theme)
+            ui.kit.button(mut v, "accent_btn", "Accent only", ui.kit.ButtonStyle { kind: .Primary }, s.theme, .Click)
+            ui.kit.badge(mut v, "accent_badge", "Accent only", .Accent, s.theme)
+        }
+    })
+}
+
+priv fn same_color(got: Option<ui.Color>, want: ui.Color) -> bool {
+    let .Some(c) = got else { return false }
+    approx_eq(c.r, want.r) && approx_eq(c.g, want.g) && approx_eq(c.b, want.b) && approx_eq(c.a, want.a)
+}
+
+test "Primary button label uses scoped on_accent and Accent badge text follows scoped accent while defaults stay exact" {
+    let white = ui.Color.from_rgb(0xffffffu32, 1.0)
+    let on_accent = ui.Color.from_rgb(0x080808u32, 1.0)
+    let accent = ui.Color.from_rgb(0xf2c14eu32, 1.0)
+    let w = ui.Scene.open<Msg>(256, 360.0, 480.0)
+    let text = ui.OutlineText {}
+    let root = ui.key("root")
+    for theme in [ui.tokens.Theme.Dark, ui.tokens.Theme.Light] {
+        let sh = ui.Window.headless(theme)
+        let default_badge_fg: u32 = if theme is .Dark { 0xf87171u32 } else { 0xb91c1cu32 }
+        let default_badge = ui.Color.from_rgb(default_badge_fg, 1.0)
+
+        let plain = ContrastApp { theme, scoped: false }
+        w.invalidate()
+        let _ = w.step_with(plain, mut sh, text, contrast_app_draw)
+        assert same_color(node_style(w, root.child("plain_btn")).color, white)
+        assert same_color(node_style(w, root.child("on_btn")).color, white)
+        assert same_color(node_style(w, root.child("accent_btn")).color, white)
+        for key in ["plain_badge", "on_badge", "accent_badge"] {
+            assert same_color(node_style(w, root.child(key).child("label")).color, default_badge)
+        }
+
+        let scoped = ContrastApp { theme, scoped: true }
+        w.invalidate()
+        let _ = w.step_with(scoped, mut sh, text, contrast_app_draw)
+        assert same_color(node_style(w, root.child("plain_btn")).color, white)
+        assert same_color(node_style(w, root.child("on_btn")).bg, accent)
+        assert same_color(node_style(w, root.child("on_btn")).color, on_accent)
+        assert same_color(node_style(w, root.child("accent_btn")).bg, accent)
+        assert same_color(node_style(w, root.child("accent_btn")).color, white)
+        assert same_color(node_style(w, root.child("plain_badge").child("label")).color, default_badge)
+        assert same_color(node_style(w, root.child("on_badge").child("label")).color, accent)
+        assert same_color(node_style(w, root.child("accent_badge").child("label")).color, accent)
+    }
+}
