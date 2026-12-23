@@ -1608,6 +1608,15 @@ priv fn pat_view_apply(env: Env, mut g: blood.cfg.Cfg, mut types: blood.Types, s
             }
         }
     }
+    // Preserve bare `Root.Temp` roots from `old_places` (such as `Term.Switch` subjects interned
+    // by `decide.blood` without a direct `UseSite`) so `flow_switch_subject` still finds them.
+    for pl in old_places {
+        if pl.steps.len() != 0 { continue }
+        let blood.cfg.Root.Temp { temp } = pl.root else { continue }
+        let ti = blood.Ordinal.index(temp)
+        let rty = if ti < switch_view_ty.len() && switch_view_ty[ti] is .Some(vt) { vt } else { pl.ty }
+        let _ = ix.root(mut g, pl.root, rty)
+    }
     let blocks = blood.Column.take_rows(mut g.blocks)
     for bi in 0..blocks.len() {
         let needs = for op_id in blocks[bi].ops {
